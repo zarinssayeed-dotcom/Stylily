@@ -141,8 +141,19 @@ def analyze_image_aesthetic(image_path):
 
 
 # ---------------- AI AESTHETIC WEBSITES GENERATION ----------------
-def generate_aesthetic_websites(aesthetic):
-    prompt = f"Suggest 5 specific product or collection pages (not just homepages) from online stores that embody the {aesthetic} fashion aesthetic. Each link should go directly to a relevant product or collection, not just the main site. Include a mix of popular brands and unique boutiques. Format exactly as: Website Name | https://link"
+def generate_aesthetic_websites(aesthetic, colours=None, budget=None, event=None, weather=None):
+    prompt = f"""
+Suggest 5 specific product or collection pages (not just homepages) from online stores that CLEARLY and strongly embody the {aesthetic} fashion aesthetic.
+Each link must go directly to a product or collection that visually matches the following dominant colors: {', '.join(colours) if colours else 'any'}.
+Strictly avoid generic, homepage, or irrelevant links. Do NOT include results that do not fit the {aesthetic} style, color, or user preferences below:
+ - Budget: {budget if budget else 'any'}
+ - Event: {event if event else 'any'}
+ - Weather: {weather if weather else 'any'}
+Only include links that are a strong, obvious match for the requested vibe. If you cannot find 5, return as many as possible, but do not fill with unrelated links.
+IMPORTANT: Only include links that are accessible and working (no 404s, no login required, no region-locked or broken pages). Test the links before including them.
+Include a mix of popular brands and unique boutiques.
+Format exactly as: Website Name | https://link
+"""
     res = client.chat.completions.create(
         model="openai/gpt-3.5-turbo",
         messages=[{"role": "user", "content": prompt}]
@@ -173,15 +184,37 @@ with left:
         # AI Analysis
         try:
             detected_aesthetic = analyze_image_aesthetic("temp.png")
-            st.markdown(f"**Detected Aesthetic:** {detected_aesthetic}")
-
-            # Generate websites
-            websites = generate_aesthetic_websites(detected_aesthetic)
-            st.markdown("### Websites matching this aesthetic:")
+            st.markdown(f"""
+<div style='background:#2E282B; color:white; padding:16px; border-radius:12px; margin-bottom:10px; font-weight:bold;'>
+Detected Aesthetic: {detected_aesthetic}
+</div>
+""", unsafe_allow_html=True)
+            # Use current user selections for context
+            user_budget = st.session_state.get('budget', None)
+            user_event = st.session_state.get('event', None)
+            user_weather = st.session_state.get('weather', None)
+            # Generate websites with all context
+            websites = generate_aesthetic_websites(
+                detected_aesthetic,
+                colours=colours,
+                budget=user_budget,
+                event=user_event,
+                weather=user_weather
+            )
+            st.markdown("""
+<div style='background:#2E282B; color:white; padding:16px; border-radius:12px; margin-bottom:10px; font-weight:bold;'>
+Websites matching this aesthetic and color:
+<ul style='margin:0; padding-left:20px;'>
+""", unsafe_allow_html=True)
             for line in websites.split("\n"):
                 if "|" in line:
-                    name, link = [x.strip() for x in line.split("|")]
-                    st.markdown(f"[{name}]({link})")
+                    parts = [x.strip() for x in line.split("|")]
+                    if len(parts) == 2:
+                        name, link = parts
+                        st.markdown(
+                            f"<li><a href='{link}' style='color:white; text-decoration:underline;' target='_blank'>{name}</a></li>",
+                            unsafe_allow_html=True)
+            st.markdown("</ul></div>", unsafe_allow_html=True)
         except Exception as e:
             st.error(f"AI analysis failed: {str(e)}. Please check your API key or try again later.")
             detected_aesthetic = ""
@@ -189,14 +222,14 @@ with left:
 # MIDDLE PANEL
 with middle:
     st.markdown("<div class='panel'>OUTFIT GENERATION</div>", unsafe_allow_html=True)
-    budget = st.selectbox("Budget", ["0–25", "25–50", "50–75", "75–100", "100–125"])
-    event = st.text_input("Event")
-    temp_range = st.selectbox("Temperature", ["Cold", "Mild", "Hot"])
-    rainy = st.checkbox("Rainy")
+
+    budget = st.selectbox("Budget", ["0–25", "25–50", "50–75", "75–100", "100–125"], key='budget')
+    event = st.text_input("Event", key='event')
+    temp_range = st.selectbox("Temperature", ["Cold", "Mild", "Hot"], key='temp_range')
+    rainy = st.checkbox("Rainy", key='rainy')
     aesthetic = st.selectbox("Aesthetic",
                              ["Y2K", "Cottagecore", "Emo/Goth", "Coquette", "Dark Academia", "Clean Girl", "Minimalist",
-                              "Boho", "Girly", "High Fashion"]
-                             )
+                              "Boho", "Girly", "High Fashion"], key='aesthetic')
     weather = interpret_weather(temp_range, rainy)
 
     if st.button("GENERATE OUTFIT"):
@@ -210,7 +243,10 @@ with middle:
 # RIGHT PANEL
 with right:
     st.markdown("<div class='panel'>AI STYLIST CHAT</div>", unsafe_allow_html=True)
-    if "messages" not in st.session_state:
+
+    # Always ensure system message is first
+    if "messages" not in st.session_state or not st.session_state.messages or st.session_state.messages[0][
+        "role"] != "system":
         st.session_state.messages = [{"role": "system", "content": "You are a fashion stylist."}]
 
     # Clear chat button
@@ -221,13 +257,26 @@ with right:
     for m in st.session_state.messages:
         if m["role"] != "system":
             with st.chat_message(m["role"]):
-                st.markdown(m["content"])
+                st.markdown(f"""
+<div style='background:#2E282B; color:white; padding:16px; border-radius:12px; margin-bottom:10px;'>
+{m['content']}
+</div>
+""", unsafe_allow_html=True)
 
     # Chat input
     if q := st.chat_input("Ask about fashion"):
+        # Always start with system message if not present
+        if not st.session_state.messages or st.session_state.messages[0]["role"] != "system":
+            st.session_state.messages = [{"role": "system", "content": "You are a fashion stylist."}]
+        # Append user message
         st.session_state.messages.append({"role": "user", "content": q})
+        # Only send system + user message if this is the first prompt
+        messages_to_send = st.session_state.messages
+        if len(messages_to_send) == 2:
+            messages_to_send = st.session_state.messages[:2]
         r = client.chat.completions.create(
             model="openai/gpt-3.5-turbo",
-            messages=st.session_state.messages
+            messages=messages_to_send
         ).choices[0].message.content
         st.session_state.messages.append({"role": "assistant", "content": r})
+
