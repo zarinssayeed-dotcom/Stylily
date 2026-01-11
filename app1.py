@@ -4,10 +4,11 @@ from PIL import Image
 import torch
 import torchvision.transforms as transforms
 import openai
+import base64
 
 # ---------------- OPENAI CLIENT ----------------
 client = openai.OpenAI(
-    api_key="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",
+    api_key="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",
     base_url="https://openrouter.ai/api/v1"
 )
 
@@ -33,21 +34,28 @@ st.markdown("""
 @import url('https://fonts.cdnfonts.com/css/jersey-10');
 @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
 
+
 html, body, [class*="css"] { font-family: 'Press Start 2P', monospace; }
+
 
 .title { font-family: 'Jersey 10', cursive; text-align: center; font-size: 60px; color: white;
 text-shadow: 3px 3px #ff9bd5, 6px 6px #c77dff, 9px 9px #ff6fb5; }
 
+
 .panel { font-family: 'Jersey 10', cursive; background: #2E282B; padding: 16px; margin-bottom: 16px;
 box-shadow: 6px 6px 0px #d77aff; border-radius: 12px; }
+
 
 .stButton > button { position: relative; background-color: #ff6fb5 !important; border: 3px solid #b44cff !important;
 color: white !important; font-family: 'Jersey 10', monospace !important; font-size: 10px !important;
 box-shadow: 4px 4px 0px #b44cff; transition: all 0.15s ease-in-out; overflow: hidden; }
 
+
 .stButton > button:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0px #b44cff; }
 
+
 label { font-family: 'Jersey 10', monospace !important; color: #FF96CF !important; background: rgba(255,255,255,0.4) !important; }
+
 
 .star { position: fixed; pointer-events: none; image-rendering: pixelated; animation: twinkle 1.5s infinite; z-index: 0; }
 @keyframes twinkle { 0%,100% {opacity:0.3;} 50% {opacity:1;} }
@@ -60,29 +68,32 @@ stars_html = ""
 for _ in range(35):
     stars_html += f"""
     <img src="{star_url}" class="star"
-    style="top:{random.randint(0,95)}%;
-           left:{random.randint(0,95)}%;
-           width:{random.randint(10,20)}px;
+    style="top:{random.randint(0, 95)}%;
+           left:{random.randint(0, 95)}%;
+           width:{random.randint(10, 20)}px;
            height:auto;
-           animation-delay:{random.uniform(0,2)}s;">
+           animation-delay:{random.uniform(0, 2)}s;">
     """
 st.markdown(stars_html, unsafe_allow_html=True)
 
+
 # ---------------- COLOR EXTRACTION ----------------
 def dominantColours(imagePath, numColour):
-    img = Image.open(imagePath).convert("RGB").resize((150,150))
-    pixels = (transforms.ToTensor()(img).permute(1,2,0).reshape(-1,3) * 255).float()
+    img = Image.open(imagePath).convert("RGB").resize((150, 150))
+    pixels = (transforms.ToTensor()(img).permute(1, 2, 0).reshape(-1, 3) * 255).float()
     centroids = pixels[torch.randperm(len(pixels))[:numColour]]
     for _ in range(10):
         labels = torch.cdist(pixels, centroids).argmin(1)
-        centroids = torch.stack([pixels[labels==i].mean(0) for i in range(numColour)])
+        centroids = torch.stack([pixels[labels == i].mean(0) for i in range(numColour)])
     return ['#%02x%02x%02x' % tuple(c.int().tolist()) for c in centroids]
+
 
 # ---------------- WEATHER INTERPRETER ----------------
 def interpret_weather(temp_range, rainy):
     if temp_range == "Cold": return "cold" + (" and rainy" if rainy else "")
     if temp_range == "Mild": return "mild" + (" and rainy" if rainy else "")
     return "hot" + (" and rainy" if rainy else "")
+
 
 # ---------------- AI OUTFIT GENERATION ----------------
 def ai_generate_full_outfit(aesthetic, budget, event, weather, colours):
@@ -106,37 +117,86 @@ Accessories | Store | https://www.google.com/search?q=ITEM+STORE
 """
     res = client.chat.completions.create(
         model="openai/gpt-3.5-turbo",
-        messages=[{"role":"user","content":prompt}]
+        messages=[{"role": "user", "content": prompt}]
     )
     return res.choices[0].message.content
+
+
+# ---------------- AI IMAGE AESTHETIC ANALYSIS ----------------
+def analyze_image_aesthetic(image_path):
+    with open(image_path, "rb") as f:
+        img_data = base64.b64encode(f.read()).decode()
+    prompt = "Describe the fashion aesthetic or style in this image. Choose from: Y2K, Cottagecore, Emo/Goth, Coquette, Dark Academia, Clean Girl, Minimalist, Boho, Girly, High Fashion, or specify 'Other' with a brief description if none match."
+    messages = [
+        {"role": "user", "content": [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img_data}"}}
+        ]}
+    ]
+    res = client.chat.completions.create(
+        model="openai/gpt-4o",
+        messages=messages
+    )
+    return res.choices[0].message.content.strip()
+
+
+# ---------------- AI AESTHETIC WEBSITES GENERATION ----------------
+def generate_aesthetic_websites(aesthetic):
+    prompt = f"Suggest 5 specific product or collection pages (not just homepages) from online stores that embody the {aesthetic} fashion aesthetic. Each link should go directly to a relevant product or collection, not just the main site. Include a mix of popular brands and unique boutiques. Format exactly as: Website Name | https://link"
+    res = client.chat.completions.create(
+        model="openai/gpt-3.5-turbo",
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return res.choices[0].message.content
+
 
 # ---------------- LAYOUT ----------------
 st.markdown("<div class='title'>StyLily</div>", unsafe_allow_html=True)
 st.divider()
-left, middle, right = st.columns([1,2,1])
+left, middle, right = st.columns([1, 2, 1])
 
 # LEFT PANEL
 with left:
     st.markdown("<div class='panel'>IMAGE INSPIRATION</div>", unsafe_allow_html=True)
-    img = st.file_uploader("Upload image", ["png","jpg","jpeg"])
+    img = st.file_uploader("Upload image", ["png", "jpg", "jpeg"])
     colours = []
+    detected_aesthetic = ""
+    websites = ""
     if img:
-        with open("temp.png","wb") as f: f.write(img.getbuffer())
+        with open("temp.png", "wb") as f:
+            f.write(img.getbuffer())
         st.image(img, use_column_width=True)
         colours = dominantColours("temp.png", 3)
         for c in colours:
             st.markdown(f"<div style='background:{c};height:25px'></div>", unsafe_allow_html=True)
 
+        # AI Analysis
+        try:
+            detected_aesthetic = analyze_image_aesthetic("temp.png")
+            st.markdown(f"**Detected Aesthetic:** {detected_aesthetic}")
+
+            # Generate websites
+            websites = generate_aesthetic_websites(detected_aesthetic)
+            st.markdown("### Websites matching this aesthetic:")
+            for line in websites.split("\n"):
+                if "|" in line:
+                    name, link = [x.strip() for x in line.split("|")]
+                    st.markdown(f"[{name}]({link})")
+        except Exception as e:
+            st.error(f"AI analysis failed: {str(e)}. Please check your API key or try again later.")
+            detected_aesthetic = ""
+
 # MIDDLE PANEL
 with middle:
     st.markdown("<div class='panel'>OUTFIT GENERATION</div>", unsafe_allow_html=True)
-    budget = st.selectbox("Budget", ["0–25","25–50","50–75","75–100","100–125"])
+    budget = st.selectbox("Budget", ["0–25", "25–50", "50–75", "75–100", "100–125"])
     event = st.text_input("Event")
     temp_range = st.selectbox("Temperature", ["Cold", "Mild", "Hot"])
     rainy = st.checkbox("Rainy")
     aesthetic = st.selectbox("Aesthetic",
-        ["Y2K","Cottagecore","Emo/Goth","Coquette","Dark Academia","Clean Girl","Minimalist","Boho","Girly","High Fashion"]
-    )
+                             ["Y2K", "Cottagecore", "Emo/Goth", "Coquette", "Dark Academia", "Clean Girl", "Minimalist",
+                              "Boho", "Girly", "High Fashion"]
+                             )
     weather = interpret_weather(temp_range, rainy)
 
     if st.button("GENERATE OUTFIT"):
@@ -151,11 +211,11 @@ with middle:
 with right:
     st.markdown("<div class='panel'>AI STYLIST CHAT</div>", unsafe_allow_html=True)
     if "messages" not in st.session_state:
-        st.session_state.messages = [{"role":"system","content":"You are a fashion stylist."}]
+        st.session_state.messages = [{"role": "system", "content": "You are a fashion stylist."}]
 
     # Clear chat button
     if st.button("CLEAR CHAT"):
-        st.session_state.messages = [{"role":"system","content":"You are a fashion stylist."}]
+        st.session_state.messages = [{"role": "system", "content": "You are a fashion stylist."}]
 
     # Display chat messages
     for m in st.session_state.messages:
@@ -165,9 +225,9 @@ with right:
 
     # Chat input
     if q := st.chat_input("Ask about fashion"):
-        st.session_state.messages.append({"role":"user","content":q})
+        st.session_state.messages.append({"role": "user", "content": q})
         r = client.chat.completions.create(
             model="openai/gpt-3.5-turbo",
             messages=st.session_state.messages
         ).choices[0].message.content
-        st.session_state.messages.append({"role":"assistant","content":r})
+        st.session_state.messages.append({"role": "assistant", "content": r})
